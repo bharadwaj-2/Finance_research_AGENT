@@ -2,6 +2,7 @@
 Financial Research Agent — Groq (Llama 3) + local embeddings
 """
 
+import os
 from typing import Any, Dict, List
 from langchain_groq import ChatGroq
 from langchain.schema import Document
@@ -31,7 +32,7 @@ USER QUESTION:
 
 Provide a thorough, structured answer based on the above context."""
 
-    def __init__(self, rag: FinancialRAGPipeline, model: str = "llama-3.3-70b-versatile"):
+    def __init__(self, rag: FinancialRAGPipeline, model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")):
         self.rag = rag
         self.summarizer = FinancialSummarizer(model=model)
         self.llm = ChatGroq(model=model, temperature=0.1)
@@ -40,7 +41,7 @@ Provide a thorough, structured answer based on the above context."""
     def run(self, query: str) -> Dict[str, Any]:
         docs: List[Document] = self.rag.retrieve(query, k=6)
         if not docs:
-            return {"query": query, "answer": "No relevant information found in the uploaded documents."}
+            return {"query": query, "answer": "No relevant information found in the uploaded documents.", "sources": []}
 
         context_parts = []
         for i, doc in enumerate(docs, 1):
@@ -51,7 +52,16 @@ Provide a thorough, structured answer based on the above context."""
         context = "\n\n---\n\n".join(context_parts)
         messages = self.prompt.format_messages(context=context, question=query)
         response = self.llm.invoke(messages)
-        return {"query": query, "answer": response.content}
+        sources = [
+            {
+                "company": d.metadata.get("company"),
+                "year": d.metadata.get("year"),
+                # PyPDFLoader counts pages from 0
+                "page": d.metadata["page"] + 1 if "page" in d.metadata else None,
+            }
+            for d in docs
+        ]
+        return {"query": query, "answer": response.content, "sources": sources}
 
     def generate_full_report(self, company: str) -> Dict[str, str]:
         sections = {
