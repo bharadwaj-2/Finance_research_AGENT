@@ -32,7 +32,7 @@ with st.sidebar:
     if groq_key:
         os.environ["GROQ_API_KEY"] = groq_key
 
-    model = st.selectbox("Model", ["llama-3.3-70b-versatile", "llama3-8b-8192"], index=0)
+    model = st.selectbox("Model", ["openai/gpt-oss-120b", "openai/gpt-oss-20b"], index=0)
 
     st.divider()
     st.subheader("📂 Upload Document")
@@ -70,7 +70,7 @@ with st.sidebar:
             st.success(f"✅ {len(uploaded_files)} file(s) ingested!")
 
     st.divider()
-    st.caption("🔵 Chat: Groq Llama 3  |  ⚙️ Embeddings: local (free)")
+    st.caption("🔵 Chat: Groq  |  ⚙️ Embeddings: local (free)")
 
 # ── Main UI ────────────────────────────────────
 st.title("📈 Financial Research Agent")

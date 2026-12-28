@@ -3,6 +3,7 @@ Financial Summarizer — Groq (Llama 3)
 """
 
 import json
+import os
 from typing import Dict
 from langchain_groq import ChatGroq
 from langchain.prompts import PromptTemplate
@@ -36,7 +37,7 @@ Return a JSON object with this exact structure (no markdown, no backticks, pure 
 
 class FinancialSummarizer:
 
-    def __init__(self, model: str = "llama-3.3-70b-versatile"):
+    def __init__(self, model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")):
         self.llm = ChatGroq(model=model, temperature=0.1)
 
     def generate_investment_memo(self, company: str, context: str) -> Dict:
