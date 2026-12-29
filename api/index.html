@@ -18,6 +18,7 @@ textarea{width:100%;min-height:90px;padding:12px;font:inherit;color:inherit;back
 button{font:inherit;padding:8px 16px;margin:8px 8px 0 0;border:1px solid var(--accent);border-radius:6px;background:transparent;color:var(--accent);cursor:pointer}
 #ask{background:var(--accent);color:var(--card)}
 button:disabled{opacity:.5}
+input{font:inherit;color:inherit;max-width:100%;padding:8px;margin:8px 8px 0 0;background:var(--card);border:1px solid var(--line);border-radius:6px}
 #out{margin-top:24px}
 article{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:4px 20px 16px;margin-bottom:16px;overflow-x:auto}
 h2{font-size:1rem;margin:14px 0 4px}
@@ -29,6 +30,13 @@ table{border-collapse:collapse}td,th{border:1px solid var(--line);padding:4px 10
 <main>
 <h1>Filing Desk</h1>
 <p class="sub">Ask about the reports you loaded, or check the tone of a headline.</p>
+<form id="up">
+<input id="file" type="file" accept=".pdf,.txt" aria-label="Report file" required>
+<input id="company" placeholder="Company" aria-label="Company" required>
+<input id="year" placeholder="Year" aria-label="Year" size="6" required>
+<button>Upload report</button>
+<p id="status" class="src" role="status"></p>
+</form>
 <textarea id="text" maxlength="2000" aria-label="Question or headline" placeholder="What was revenue in 2025?"></textarea>
 <button id="ask">Ask the reports</button><button id="tone">Check sentiment</button>
 <div id="out" aria-live="polite"></div>
@@ -64,6 +72,23 @@ async function send(path){
   }catch(e){ body.textContent = e.message; }
   buttons.forEach(b => b.disabled = false);
 }
+$("up").onsubmit = async e => {
+  e.preventDefault();
+  const form = new FormData();
+  for(const id of ["company","year"]) form.append(id, $(id).value.trim());
+  form.append("file", $("file").files[0]);
+  const button = $("up").querySelector("button");
+  button.disabled = true;
+  $("status").textContent = "Uploading and indexing…";
+  try{
+    const r = await fetch("/upload", {method:"POST", body:form});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Upload failed. Check the server window.");
+    $("status").textContent = "Added " + d.file + " (" + d.pages + " pages). You can ask about it now.";
+    $("up").reset();
+  }catch(err){ $("status").textContent = err.message; }
+  button.disabled = false;
+};
 $("ask").onclick = () => send("/ask");
 $("tone").onclick = () => send("/sentiment");
 </script>
