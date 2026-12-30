@@ -1,0 +1,58 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # lets GitHub sign in to Azure without a password
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: bharadwajfinacr.azurecr.io/fin-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run tests
+        run: |
+          pip install fastapi==0.115.0 httpx==0.27.2 pydantic==2.9.2 python-multipart==0.0.9 pytest huggingface_hub
+          python -m pytest -q
+
+      - name: Download the fine-tuned model
+        run: python -c "from huggingface_hub import snapshot_download as d; d('brdwj-2/finbert-ft', local_dir='finbert-ft')"
+
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+
+      - name: Check the container and model
+        run: |
+          docker run -d --name test -p 8000:8000 -e GROQ_API_KEY=dummy -e SENTIMENT_MODEL=./finbert-ft "$IMAGE"
+          for i in $(seq 60); do curl -sf localhost:8000/health && break; sleep 5; done
+          curl -sf -X POST localhost:8000/sentiment -H "Content-Type: application/json" \
+            -d '{"text":"Profits fell sharply this quarter"}' | tee out.json
+          grep -q '"negative"' out.json || { docker logs test; exit 1; }
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Push image
+        run: |
+          az acr login --name bharadwajfinacr
+          docker push "$IMAGE"
+
+      - name: Deploy
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp update --name fin-api --resource-group fin-rg --image "$IMAGE" --output none
