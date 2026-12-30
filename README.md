@@ -1,180 +1,427 @@
-# 📈 Financial Research Agent
+# ✈️ Optimizing Airline Loyalty & Retention Using Customer Analytics and Machine Learning
 
-An AI-powered agent that reads **SEC filings, earnings call transcripts, and RBI reports** — and generates structured investment summaries using a **RAG (Retrieval-Augmented Generation)** pipeline.
+## 📌 Overview
 
-Built with **LangChain + Groq (Llama 3) + Local HuggingFace Embeddings + ChromaDB**, deployed via **Streamlit**.
+Customer loyalty programs are essential for airlines to encourage repeat travel, increase customer lifetime value, and strengthen long-term customer relationships. However, customer inactivity, declining engagement, and churn can significantly impact loyalty program effectiveness and revenue generation.
 
----
+This project combines **Customer Analytics, Business Intelligence, and Machine Learning** to identify valuable customer segments, predict churn risk, evaluate loyalty program performance, and recommend targeted retention strategies.
 
-## 🎯 What It Does
-
-| Feature | Description |
-|---|---|
-| 📄 Document Ingestion | Upload PDFs or TXT files (10-K, 10-Q, earnings transcripts, RBI reports) |
-| 🔍 Semantic Retrieval | ChromaDB vector store with local HuggingFace embeddings |
-| 🤖 AI Agent | ReAct agent that uses tools to answer complex financial queries |
-| 📊 Investment Memos | Generates structured bull/bear case analysis in JSON + Markdown |
-| 💬 Chat Interface | Multi-turn Q&A grounded in your uploaded documents |
-| 🖥️ Streamlit UI | Clean web app with chat, report generation, and debug views |
+The solution integrates **SQL-based data preparation**, **Power BI dashboards**, and **Machine Learning models** to transform raw airline loyalty data into actionable business insights.
 
 ---
 
-## 🏗️ Architecture
+## 🎯 Business Problem
 
-```
-User uploads PDF/TXT
-        ↓
-  FinancialRAGPipeline
-  ├── PyPDFLoader / TextLoader
-  ├── RecursiveCharacterTextSplitter (1500 tokens, 200 overlap)
-  ├── Local HuggingFace Embeddings (all-MiniLM-L6-v2)
-  └── ChromaDB (persisted vector store)
-        ↓
-  FinancialResearchAgent (LangChain ReAct)
-  ├── Tool: retrieve_financial_context → ChromaDB similarity search
-  └── Tool: generate_topic_summary → FinancialSummarizer
-        ↓
-  FinancialSummarizer
-  ├── Structured JSON output (bull/bear case, metrics, verdict)
-  └── Markdown report formatting
-        ↓
-  Streamlit UI (Chat + Report + Debug tabs)
-```
+The airline sought to answer four critical business questions:
+
+1. Which customers generate the highest value?
+2. Which customers are most likely to churn?
+3. How effective is the loyalty rewards program?
+4. What actions can improve customer retention and reduce revenue loss?
+
+Traditional reporting methods provided limited visibility into customer behavior, making proactive retention efforts difficult.
 
 ---
 
-## 🚀 Quickstart
+## 📊 Dataset
 
-### 1. Clone & Install
+The project uses airline loyalty program data containing:
 
-```bash
-git clone https://github.com/YOUR_USERNAME/financial-research-agent.git
-cd financial-research-agent
-pip install -r requirements.txt
-```
+### Customer Information
 
-### 2. Set API Key
+* Loyalty Number
+* Gender
+* Marital Status
+* Education
+* Salary
+* Province & City
 
-```bash
-export GROQ_API_KEY="gsk_..."
-# or create a .env file:
-echo "GROQ_API_KEY=gsk_..." > .env
-```
+### Loyalty Program Information
 
-### 3. Run the App
+* Loyalty Card Type
+* Enrollment & Cancellation Dates
+* Customer Lifetime Value (CLV)
 
-```bash
-streamlit run app.py
-```
+### Flight Activity Information
 
-Open `http://localhost:8501` in your browser.
-
-### 4. CLI Mode
-
-```bash
-# Ask a single question
-python main.py --file data/apple_10k.pdf --company Apple --type 10-K --year 2024 \
-  --query "What are the main revenue segments?"
-
-# Generate full investment report
-python main.py --file data/apple_10k.pdf --company Apple --type 10-K --year 2024 --report
-
-# Interactive mode
-python main.py --file data/apple_10k.pdf --company Apple --type 10-K --year 2024
-```
+* Monthly Flights
+* Distance Traveled
+* Points Accumulated
+* Points Redeemed
 
 ---
 
-## 📁 Project Structure
+# ⚙️ Project Workflow
 
-```
-financial-research-agent/
-├── app.py                  # Streamlit web app
-├── main.py                 # CLI entrypoint
-├── requirements.txt
-├── README.md
-├── src/
-│   ├── __init__.py
-│   ├── rag_pipeline.py     # Document loading, chunking, embedding, retrieval
-│   ├── agent.py            # LangChain ReAct agent with financial tools
-│   └── summarizer.py       # Structured JSON/Markdown report generation
-├── notebooks/
-│   └── demo.ipynb          # Jupyter notebook for experimentation
-├── data/                   # Put your PDFs here (gitignored)
-└── chroma_db/              # Persisted vector store (gitignored)
-```
+## 1. Data Cleaning & Preparation
+
+Performed extensive preprocessing to ensure data quality:
+
+* Handled missing values and created missing-value indicators
+* Standardized column names and formats
+* Corrected date and numeric data types
+* Validated customer identifiers
+* Checked data consistency across datasets
 
 ---
 
-## 💡 Example Queries
+## 2. Data Integration
 
-Once documents are loaded, try:
+Merged customer profile and monthly flight activity datasets using:
 
-- *"What was the revenue growth rate YoY and what drove it?"*
-- *"Summarize the top 3 risk factors management highlighted"*
-- *"What guidance did management give for the next quarter?"*
-- *"Compare the gross margin trajectory over the last 3 years"*
-- *"What did the CEO say about AI investments?"*
-- *"Generate a bull and bear case for this company"*
+`loyalty_number`
 
----
+Created customer-level aggregated metrics:
 
-## 🔧 Configuration
-
-| Parameter | Default | Description |
-|---|---|---|
-| `chunk_size` | 1500 | Token size per chunk (larger = more context per chunk) |
-| `chunk_overlap` | 200 | Overlap between chunks to preserve continuity |
-| `k` (retrieval) | 6 | Number of chunks retrieved per query |
-| `model` | llama-3.3-70b-versatile | Groq Llama 3 model (can swap to llama3-8b-8192) |
-| `embedding` | all-MiniLM-L6-v2 | Local HuggingFace Embedding model |
+* Total Flights
+* Total Distance Traveled
+* Total Points Accumulated
+* Total Points Redeemed
+* Months Recorded
 
 ---
 
-## 📊 Resume Highlights (How to Present This)
+## 3. Feature Engineering
 
-- **Built an end-to-end RAG pipeline** for financial document analysis using LangChain, ChromaDB, and Groq (Llama 3)
-- **Implemented a ReAct agent** with custom financial retrieval and summarization tools
-- **Reduced research time by ~70%** on earnings call analysis (benchmark against manual reading)
-- **Deployed on Streamlit** with multi-turn chat, structured report generation, and debug tooling
-- Combined economics domain knowledge with LLM engineering to produce investment memos with bull/bear case analysis
+Developed business-focused features to support analytics and modeling.
 
----
+### Customer Metrics
 
-## 🛠️ Tech Stack
+* Points Balance
+* Redemption Rate
+* Average Flights per Customer
+* Customer Lifetime Value (CLV)
 
-- **LangChain** — Agent orchestration, document loaders, prompt templates
-- **Groq (Llama 3)** — Language model for reasoning and generation
-- **HuggingFace Embeddings** — Local embedding model
-- **ChromaDB** — Persisted local vector database
-- **Streamlit** — Web UI
-- **PyPDF** — PDF parsing
+### Segmentation Features
 
----
+* CLV Band
+* Activity Segment
+* Customer Segment
 
-## 📈 Extending This Project
+### Churn Indicators
 
-Ideas to go further:
-- [ ] Add SEC EDGAR API integration (auto-fetch any company's 10-K)
-- [ ] Add financial metrics extraction with regex/NER
-- [ ] Compare two companies side-by-side
-- [ ] Add a time-series chart of mentioned financial figures
-- [ ] Integrate Yahoo Finance API for live price context
-- [ ] Fine-tune embeddings on financial text (FinBERT)
-- [ ] Add Slack/email alerts for new filings
+* Cancelled Flag
+* Salary Missing Flag
+* Consecutive Inactivity
+* Flight Activity Trend
 
 ---
 
-## 📄 License
+# 👥 Customer Segmentation
 
-MIT License — free to use, modify, and distribute.
+Customers were segmented using:
 
-# Financial_Research_Agent
+* Customer Lifetime Value (CLV)
+* Flight Activity
+* Points Balance
+* Redemption Behavior
 
-## Screenshots
+### Segments Identified
 
-![Screenshot 1](screenshot1.png)
+A total of **12 customer segments** were created.
 
-![Screenshot 2](screenshot2.png)
+Key segments include:
 
-![Screenshot 3](screenshot3.png)
+### High Value Active
+
+* Highest CLV
+* Frequent travelers
+* Strong loyalty engagement
+
+### High Value At Risk
+
+* High revenue contribution
+* Signs of declining engagement
+
+### Medium Value Regular
+
+* Largest customer segment
+* Moderate activity
+* Strong growth opportunity
+
+### Medium Value Casual
+
+* Moderate value
+* Lower engagement
+* Elevated churn risk
+
+### Key Finding
+
+The largest segment was **Medium Value Regular**, while **High Value Active** customers generated a disproportionately large share of customer value.
+
+---
+
+# 📈 Power BI Dashboard
+
+An interactive Power BI dashboard was developed to provide decision-makers with a consolidated view of customer performance.
+
+### Dashboard Modules
+
+* Executive Overview
+* Customer Segmentation Analysis
+* Churn Risk Analysis
+* Flight Activity Analysis
+* Rewards & Points Analysis
+* Retention Action Center
+
+### Dashboard Features
+
+* Dynamic filtering
+* Customer drill-downs
+* Loyalty card analysis
+* Province-level insights
+* KPI monitoring
+* Segment comparison
+
+---
+
+# 🤖 Machine Learning Solution
+
+## Objective
+
+Predict customers likely to churn and classify them into risk categories.
+
+---
+
+## Models Developed
+
+### Logistic Regression
+
+Purpose:
+
+* Baseline interpretable model
+
+Advantages:
+
+* Easy interpretation
+* Fast training
+
+---
+
+### Random Forest
+
+Purpose:
+
+* Capture nonlinear customer behavior
+
+Advantages:
+
+* Handles complex interactions
+* Improved predictive performance
+
+---
+
+### XGBoost
+
+Purpose:
+
+* Advanced gradient boosting model
+
+Advantages:
+
+* Strong predictive capability
+* Better handling of feature interactions
+* Superior generalization
+
+---
+
+## Model Selection
+
+XGBoost was selected as the final model because it provided the strongest balance between:
+
+* Accuracy
+* Generalization
+* Risk Identification Capability
+
+---
+
+# 🔍 Key Findings
+
+## Customer Segmentation
+
+* Identified **12 customer segments**
+* Medium Value Regular emerged as the largest segment
+* High Value Active customers generated the highest value
+
+---
+
+## Churn Analysis
+
+### Loyalty Card Insights
+
+* Nova cardholders exhibited the highest churn rates
+* Star cardholders demonstrated stronger retention
+
+### Geographic Insights
+
+* Several provinces showed above-average churn concentrations
+
+### Behavioral Insights
+
+Top churn drivers identified:
+
+1. Consecutive Inactivity
+2. Declining Flight Activity
+3. Reduced Loyalty Engagement
+
+---
+
+## Loyalty Program Insights
+
+### Strong Customer Engagement
+
+Customers accumulated more than:
+
+**48 Million Loyalty Points**
+
+demonstrating strong participation in the loyalty ecosystem.
+
+### Low Redemption Behavior
+
+Only a small percentage of available points were redeemed, indicating substantial unused loyalty value.
+
+### Retention Link
+
+Customers who:
+
+* Redeem points
+* Maintain higher point balances
+* Engage actively in loyalty programs
+
+showed significantly lower churn tendencies.
+
+---
+
+# 🚨 Results
+
+## High-Risk Customers Identified
+
+**165 customers** were classified as high-risk through churn prediction modeling.
+
+---
+
+## Revenue at Risk
+
+Approximately:
+
+**$776K Customer Lifetime Value**
+
+was identified as being at risk due to potential customer churn.
+
+---
+
+## Customer Insights Generated
+
+* 12 customer segments identified
+* High-risk customers detected
+* Revenue-at-risk quantified
+* Churn drivers uncovered
+* Loyalty engagement patterns analyzed
+
+---
+
+# 💡 Business Recommendations
+
+## 1. Protect High-Value Customers
+
+### Target
+
+High Value At Risk segment
+
+### Actions
+
+* Personalized retention offers
+* Bonus mile campaigns
+* Dedicated customer outreach
+
+### Expected Impact
+
+Reduce revenue loss from high-risk customers.
+
+---
+
+## 2. Increase Reward Redemption
+
+### Actions
+
+* Redemption reminders
+* Limited-time reward promotions
+* Simplified redemption process
+
+### Expected Impact
+
+Increase customer engagement and loyalty.
+
+---
+
+## 3. Early Churn Intervention
+
+### Actions
+
+* Detect inactivity trends early
+* Trigger personalized campaigns
+* Offer flight incentives
+
+### Expected Impact
+
+Reduce churn before customers disengage completely.
+
+---
+
+# 📊 Business Impact
+
+✅ Identified **165 high-risk customers**
+
+✅ Estimated **~$776K revenue at risk**
+
+✅ Created **12 actionable customer segments**
+
+✅ Built a churn prediction framework using Logistic Regression, Random Forest, and XGBoost
+
+✅ Developed executive Power BI dashboards for decision-makers
+
+✅ Generated data-driven retention strategies
+
+✅ Enabled proactive customer retention and loyalty optimization
+
+---
+
+# 🛠️ Tech Stack
+
+### Data Processing
+
+* SQL
+* Python
+* Pandas
+* NumPy
+
+### Machine Learning
+
+* Scikit-Learn
+* Logistic Regression
+* Random Forest
+* XGBoost
+
+### Business Intelligence
+
+* Power BI
+* DAX
+* Data Modeling
+
+### Visualization
+
+* Matplotlib
+* Seaborn
+
+### Development
+
+* Jupyter Notebook
+* Git
+* GitHub
+
+---
+# 📌 Conclusion
+
+This project demonstrates how Customer Analytics, Business Intelligence, and Machine Learning can be combined to improve airline loyalty management. By identifying high-value customers, predicting churn risk, quantifying revenue exposure, and recommending targeted retention actions, the solution enables proactive decision-making and stronger customer retention outcomes.
+
+The framework can be extended to support real-time churn monitoring, personalized marketing campaigns, and enterprise-scale customer retention strategies.
