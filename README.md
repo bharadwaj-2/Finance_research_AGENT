@@ -1,427 +1,190 @@
-# ✈️ Optimizing Airline Loyalty & Retention Using Customer Analytics and Machine Learning
+# Financial Research API
 
-## 📌 Overview
+Ask questions about annual reports and check the sentiment of financial headlines. The project combines Retrieval-Augmented Generation (RAG) with a fine-tuned FinBERT model, served through FastAPI and deployed to Azure by GitHub Actions.
 
-Customer loyalty programs are essential for airlines to encourage repeat travel, increase customer lifetime value, and strengthen long-term customer relationships. However, customer inactivity, declining engagement, and churn can significantly impact loyalty program effectiveness and revenue generation.
+## Features
 
-This project combines **Customer Analytics, Business Intelligence, and Machine Learning** to identify valuable customer segments, predict churn risk, evaluate loyalty program performance, and recommend targeted retention strategies.
+- Upload PDF or TXT reports from the web page
+- Ask questions and see which pages were searched
+- Classify text as positive, negative or neutral
+- Generate an investment memo (Streamlit app or CLI)
+- Automated testing, image build and deployment
 
-The solution integrates **SQL-based data preparation**, **Power BI dashboards**, and **Machine Learning models** to transform raw airline loyalty data into actionable business insights.
+## Architecture
 
----
+```mermaid
+flowchart LR
+    U[Web page] --> API[FastAPI]
+    API -->|upload| C[Chunk] --> E[MiniLM embeddings] --> DB[(ChromaDB)]
+    API -->|ask| R[Retrieve 6 chunks] --> L[LLM on Groq]
+    DB --> R
+    API -->|sentiment| F[Fine-tuned FinBERT]
+    GH[GitHub Actions] --> ACR[Azure Container Registry] --> ACA[Azure Container Apps] --> API
+```
 
-## 🎯 Business Problem
+1. A report is split into chunks of about 1,500 characters with 200 overlapping.
+2. Each chunk is embedded with `all-MiniLM-L6-v2` and stored in ChromaDB.
+3. For a question, the 6 most similar chunks are retrieved.
+4. The model on Groq (`openai/gpt-oss-120b` by default) is asked to answer from those chunks.
 
-The airline sought to answer four critical business questions:
+## Sentiment model
 
-1. Which customers generate the highest value?
-2. Which customers are most likely to churn?
-3. How effective is the loyalty rewards program?
-4. What actions can improve customer retention and reduce revenue loss?
+[ProsusAI/finbert](https://huggingface.co/ProsusAI/finbert) fine-tuned on [Twitter Financial News Sentiment](https://huggingface.co/datasets/zeroshot/twitter-financial-news-sentiment) for 3 epochs (learning rate 2e-5, batch size 32). 10% of the training split was used to pick the best epoch, and the dataset's validation split was kept for testing.
 
-Traditional reporting methods provided limited visibility into customer behavior, making proactive retention efforts difficult.
+| Model | Macro F1 |
+|---|---|
+| FinBERT, before fine-tuning | 0.668 |
+| Fine-tuned | **0.840** |
 
----
+The fine-tuned model is at [brdwj-2/finbert-ft](https://huggingface.co/brdwj-2/finbert-ft). Training code: [notebooks/finetune_finbert.ipynb](notebooks/finetune_finbert.ipynb).
 
-## 📊 Dataset
+## Run locally
 
-The project uses airline loyalty program data containing:
+You need Python 3.11, Git and a [Groq API key](https://console.groq.com/keys).
 
-### Customer Information
+```bash
+git clone https://github.com/bharadwaj-2/Finance_research_AGENT.git
+cd Finance_research_AGENT
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-api.txt pytest huggingface_hub
+```
 
-* Loyalty Number
-* Gender
-* Marital Status
-* Education
-* Salary
-* Province & City
+Download the model:
 
-### Loyalty Program Information
+```bash
+python -c "from huggingface_hub import snapshot_download as d; d('brdwj-2/finbert-ft', local_dir='finbert-ft')"
+```
 
-* Loyalty Card Type
-* Enrollment & Cancellation Dates
-* Customer Lifetime Value (CLV)
+Create a `.env` file (no spaces around `=`):
 
-### Flight Activity Information
+```
+GROQ_API_KEY=your_key
+SENTIMENT_MODEL=./finbert-ft
+```
 
-* Monthly Flights
-* Distance Traveled
-* Points Accumulated
-* Points Redeemed
+Start the server:
 
----
+```bash
+uvicorn api.main:app --reload --env-file .env
+```
 
-# ⚙️ Project Workflow
+Open `http://localhost:8000` for the web page, or `/docs` for the API documentation.
 
-## 1. Data Cleaning & Preparation
+## API
 
-Performed extensive preprocessing to ensure data quality:
+| Method | Path | Input | Returns |
+|---|---|---|---|
+| GET | `/` | | Web page |
+| GET | `/health` | | Status |
+| POST | `/ask` | `{"text": "..."}` | Answer and sources |
+| POST | `/sentiment` | `{"text": "..."}` | Label and score |
+| POST | `/upload` | Form: `file`, `company`, `year` | File name and page count |
 
-* Handled missing values and created missing-value indicators
-* Standardized column names and formats
-* Corrected date and numeric data types
-* Validated customer identifiers
-* Checked data consistency across datasets
+## Other ways to use it
 
----
+```bash
+streamlit run app.py                 # Streamlit app
+python ingest.py data/report.pdf --company Infosys --year 2025
+python main.py --file data/report.pdf --company Infosys --year 2025 --report
+```
 
-## 2. Data Integration
+The last two read `GROQ_API_KEY` from your environment (`ingest.py` does not need it).
 
-Merged customer profile and monthly flight activity datasets using:
+## Tests
 
-`loyalty_number`
+```bash
+python -m pytest
+```
 
-Created customer-level aggregated metrics:
+The tests use stand-ins for the models, so they need no API key.
 
-* Total Flights
-* Total Distance Traveled
-* Total Points Accumulated
-* Total Points Redeemed
-* Months Recorded
+## Run with Docker
 
----
+Download the model first, so it is copied into the image.
 
-## 3. Feature Engineering
+```bash
+docker build -t fin-api .
+docker run -p 8000:8000 --env-file .env fin-api
+```
 
-Developed business-focused features to support analytics and modeling.
+## Deploy to Azure
 
-### Customer Metrics
+The first deployment is manual. Replace the resource names with your own.
 
-* Points Balance
-* Redemption Rate
-* Average Flights per Customer
-* Customer Lifetime Value (CLV)
+```bash
+az login
+az group create --name fin-rg --location centralindia
+az acr create --resource-group fin-rg --name <registry> --sku Basic --admin-enabled true
+az acr login --name <registry>
+docker tag fin-api <registry>.azurecr.io/fin-api:v1
+docker push <registry>.azurecr.io/fin-api:v1
+az containerapp env create --name fin-env --resource-group fin-rg --location centralindia --environment-mode WorkloadProfiles
+```
 
-### Segmentation Features
+Create the app in one line. Get the registry password with `az acr credential show --name <registry>`.
 
-* CLV Band
-* Activity Segment
-* Customer Segment
+```bash
+az containerapp create --name fin-api --resource-group fin-rg --environment fin-env --image <registry>.azurecr.io/fin-api:v1 --registry-server <registry>.azurecr.io --registry-username <registry> --registry-password <password> --target-port 8000 --ingress external --cpu 2 --memory 4Gi --min-replicas 0 --max-replicas 1 --secrets groq-key=<your_key> --env-vars GROQ_API_KEY=secretref:groq-key SENTIMENT_MODEL=./finbert-ft
+```
 
-### Churn Indicators
+Restrict access to your own IP address, because the API has no login:
 
-* Cancelled Flag
-* Salary Missing Flag
-* Consecutive Inactivity
-* Flight Activity Trend
+```bash
+az containerapp ingress access-restriction set --name fin-api --resource-group fin-rg --rule-name my-ip --ip-address <your_ip>/32 --action Allow
+```
 
----
+## CI/CD
 
-# 👥 Customer Segmentation
+| Workflow | Runs on | Steps |
+|---|---|---|
+| `ci.yml` | Every push and pull request | Tests |
+| `deploy.yml` | Push to `main`, or manually | Test, download model, build, check sentiment on the container, push, deploy |
 
-Customers were segmented using:
+GitHub signs in to Azure with OpenID Connect, so no Azure password is stored. To set it up:
 
-* Customer Lifetime Value (CLV)
-* Flight Activity
-* Points Balance
-* Redemption Behavior
+1. Create a user-assigned managed identity and give it the Contributor role on the resource group.
+2. Add a federated credential for your repository's `main` branch. Use the exact subject shown in the login error if it does not match.
+3. Add the repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+4. Change the registry, app and model names in `deploy.yml`.
 
-### Segments Identified
+## Project structure
 
-A total of **12 customer segments** were created.
+```
+api/          FastAPI service and web page
+src/          RAG pipeline, question answering, memo generation
+tests/        API tests
+notebooks/    Demo and training notebooks
+app.py        Streamlit app
+main.py       Command line tool
+ingest.py     Add a report to the index
+Dockerfile
+.github/workflows/
+```
 
-Key segments include:
+## Limitations
 
-### High Value Active
+- The API has no authentication or rate limiting.
+- Uploads and the index are lost when the cloud container restarts or is redeployed.
+- Search covers all uploaded reports, so answers can mix companies.
+- Scanned (image-only) PDFs are not supported.
+- Answer accuracy and latency have not been formally measured. Check important figures against the report.
 
-* Highest CLV
-* Frequent travelers
-* Strong loyalty engagement
+## Next steps
 
-### High Value At Risk
+- [ ] Evaluate answers on 30–50 questions from real annual reports
+- [ ] Measure p95 latency
+- [ ] Filter search by company
+- [ ] Add authentication and persistent storage
 
-* High revenue contribution
-* Signs of declining engagement
+## Disclaimer
 
-### Medium Value Regular
+For learning and research only. This is not investment advice.
 
-* Largest customer segment
-* Moderate activity
-* Strong growth opportunity
+## Screenshots
 
-### Medium Value Casual
+![Screenshot 1](screenshot1.png)
 
-* Moderate value
-* Lower engagement
-* Elevated churn risk
+![Screenshot 2](screenshot2.png)
 
-### Key Finding
-
-The largest segment was **Medium Value Regular**, while **High Value Active** customers generated a disproportionately large share of customer value.
-
----
-
-# 📈 Power BI Dashboard
-
-An interactive Power BI dashboard was developed to provide decision-makers with a consolidated view of customer performance.
-
-### Dashboard Modules
-
-* Executive Overview
-* Customer Segmentation Analysis
-* Churn Risk Analysis
-* Flight Activity Analysis
-* Rewards & Points Analysis
-* Retention Action Center
-
-### Dashboard Features
-
-* Dynamic filtering
-* Customer drill-downs
-* Loyalty card analysis
-* Province-level insights
-* KPI monitoring
-* Segment comparison
-
----
-
-# 🤖 Machine Learning Solution
-
-## Objective
-
-Predict customers likely to churn and classify them into risk categories.
-
----
-
-## Models Developed
-
-### Logistic Regression
-
-Purpose:
-
-* Baseline interpretable model
-
-Advantages:
-
-* Easy interpretation
-* Fast training
-
----
-
-### Random Forest
-
-Purpose:
-
-* Capture nonlinear customer behavior
-
-Advantages:
-
-* Handles complex interactions
-* Improved predictive performance
-
----
-
-### XGBoost
-
-Purpose:
-
-* Advanced gradient boosting model
-
-Advantages:
-
-* Strong predictive capability
-* Better handling of feature interactions
-* Superior generalization
-
----
-
-## Model Selection
-
-XGBoost was selected as the final model because it provided the strongest balance between:
-
-* Accuracy
-* Generalization
-* Risk Identification Capability
-
----
-
-# 🔍 Key Findings
-
-## Customer Segmentation
-
-* Identified **12 customer segments**
-* Medium Value Regular emerged as the largest segment
-* High Value Active customers generated the highest value
-
----
-
-## Churn Analysis
-
-### Loyalty Card Insights
-
-* Nova cardholders exhibited the highest churn rates
-* Star cardholders demonstrated stronger retention
-
-### Geographic Insights
-
-* Several provinces showed above-average churn concentrations
-
-### Behavioral Insights
-
-Top churn drivers identified:
-
-1. Consecutive Inactivity
-2. Declining Flight Activity
-3. Reduced Loyalty Engagement
-
----
-
-## Loyalty Program Insights
-
-### Strong Customer Engagement
-
-Customers accumulated more than:
-
-**48 Million Loyalty Points**
-
-demonstrating strong participation in the loyalty ecosystem.
-
-### Low Redemption Behavior
-
-Only a small percentage of available points were redeemed, indicating substantial unused loyalty value.
-
-### Retention Link
-
-Customers who:
-
-* Redeem points
-* Maintain higher point balances
-* Engage actively in loyalty programs
-
-showed significantly lower churn tendencies.
-
----
-
-# 🚨 Results
-
-## High-Risk Customers Identified
-
-**165 customers** were classified as high-risk through churn prediction modeling.
-
----
-
-## Revenue at Risk
-
-Approximately:
-
-**$776K Customer Lifetime Value**
-
-was identified as being at risk due to potential customer churn.
-
----
-
-## Customer Insights Generated
-
-* 12 customer segments identified
-* High-risk customers detected
-* Revenue-at-risk quantified
-* Churn drivers uncovered
-* Loyalty engagement patterns analyzed
-
----
-
-# 💡 Business Recommendations
-
-## 1. Protect High-Value Customers
-
-### Target
-
-High Value At Risk segment
-
-### Actions
-
-* Personalized retention offers
-* Bonus mile campaigns
-* Dedicated customer outreach
-
-### Expected Impact
-
-Reduce revenue loss from high-risk customers.
-
----
-
-## 2. Increase Reward Redemption
-
-### Actions
-
-* Redemption reminders
-* Limited-time reward promotions
-* Simplified redemption process
-
-### Expected Impact
-
-Increase customer engagement and loyalty.
-
----
-
-## 3. Early Churn Intervention
-
-### Actions
-
-* Detect inactivity trends early
-* Trigger personalized campaigns
-* Offer flight incentives
-
-### Expected Impact
-
-Reduce churn before customers disengage completely.
-
----
-
-# 📊 Business Impact
-
-✅ Identified **165 high-risk customers**
-
-✅ Estimated **~$776K revenue at risk**
-
-✅ Created **12 actionable customer segments**
-
-✅ Built a churn prediction framework using Logistic Regression, Random Forest, and XGBoost
-
-✅ Developed executive Power BI dashboards for decision-makers
-
-✅ Generated data-driven retention strategies
-
-✅ Enabled proactive customer retention and loyalty optimization
-
----
-
-# 🛠️ Tech Stack
-
-### Data Processing
-
-* SQL
-* Python
-* Pandas
-* NumPy
-
-### Machine Learning
-
-* Scikit-Learn
-* Logistic Regression
-* Random Forest
-* XGBoost
-
-### Business Intelligence
-
-* Power BI
-* DAX
-* Data Modeling
-
-### Visualization
-
-* Matplotlib
-* Seaborn
-
-### Development
-
-* Jupyter Notebook
-* Git
-* GitHub
-
----
-# 📌 Conclusion
-
-This project demonstrates how Customer Analytics, Business Intelligence, and Machine Learning can be combined to improve airline loyalty management. By identifying high-value customers, predicting churn risk, quantifying revenue exposure, and recommending targeted retention actions, the solution enables proactive decision-making and stronger customer retention outcomes.
-
-The framework can be extended to support real-time churn monitoring, personalized marketing campaigns, and enterprise-scale customer retention strategies.
+![Screenshot 3](screenshot3.png)
